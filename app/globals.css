@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #1f2933;
+  --lixil-orange: #f37021;
+  --lixil-orange-soft: #fff1e8;
+  --line: #e8edf2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  max-width: 100vw;
+  overflow-x: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+body {
+  font-family: Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.progress-grid {
+  grid-template-columns: minmax(52px, 0.68fr) repeat(3, minmax(0, 1fr));
+}
+
+@media (min-width: 430px) {
+  .progress-grid {
+    grid-template-columns: minmax(82px, 0.82fr) repeat(3, minmax(0, 1fr));
+  }
+}
