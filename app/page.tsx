@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import Image from "next/image";
 import {
   ArrowLeft,
   BarChart3,
@@ -8,6 +9,8 @@ import {
   Check,
   ChevronRight,
   ClipboardList,
+  Database,
+  ExternalLink,
   FileText,
   Gauge,
   Pencil,
@@ -34,7 +37,7 @@ import {
 } from "./lib/campaign-data";
 
 type Screen = "top" | "campaign";
-type Tab = "progress" | "input" | "overview";
+type Tab = "progress" | "input" | "data" | "overview";
 type SalesRecord = {
   id: string;
   sold_on: string;
@@ -54,6 +57,7 @@ type SalesRecord = {
 const tabs: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
   { id: "progress", label: "進捗", icon: BarChart3 },
   { id: "input", label: "入力", icon: ClipboardList },
+  { id: "data", label: "データ", icon: Database },
   { id: "overview", label: "概要", icon: FileText }
 ];
 
@@ -178,6 +182,7 @@ export default function Home() {
                   onSaved={loadProgress}
                 />
               )}
+              {tab === "data" && <DataView records={records} />}
               {tab === "overview" && <OverviewView />}
             </motion.div>
           )}
@@ -288,7 +293,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function TabBar({ active, onChange }: { active: Tab; onChange: (tab: Tab) => void }) {
   return (
-    <div className="sticky top-0 z-20 grid grid-cols-3 rounded-lg border border-slate-200 bg-slate-50 p-1 shadow-sm">
+    <div className="sticky top-0 z-20 grid grid-cols-4 rounded-lg border border-slate-200 bg-slate-50 p-1 shadow-sm">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const selected = active === tab.id;
@@ -858,6 +863,102 @@ function InputView({
   );
 }
 
+function DataView({ records }: { records: SalesRecord[] }) {
+  const [staffFilter, setStaffFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const filteredRecords = useMemo(
+    () =>
+      records.filter((record) => {
+        const category = getRecordCategory(record);
+        return (
+          (staffFilter === "all" || record.staff?.name === staffFilter) &&
+          (categoryFilter === "all" || category === categoryFilter)
+        );
+      }),
+    [categoryFilter, records, staffFilter]
+  );
+
+  return (
+    <section className="space-y-3">
+      <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="flex items-center gap-2">
+          <Database size={18} className="text-[#f37021]" />
+          <h2 className="text-base font-black text-slate-950">販売データ</h2>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Field label="担当者">
+            <select value={staffFilter} onChange={(event) => setStaffFilter(event.target.value)} className={fieldClass}>
+              <option value="all">全担当者</option>
+              {STAFF.map((staff) => <option key={staff} value={staff}>{staff}</option>)}
+            </select>
+          </Field>
+          <Field label="商品区分">
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={fieldClass}>
+              <option value="all">全商品</option>
+              <option value="toilet">トイレ</option>
+              <option value="deodorant">脱臭</option>
+              <option value="ecoaqua">エコアクア</option>
+            </select>
+          </Field>
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between">
+          <h2 className="p-3 text-base font-black text-slate-950">保存済みデータ</h2>
+          <p className="p-3 text-xs font-bold text-slate-500">{filteredRecords.length}件</p>
+        </div>
+        {filteredRecords.length === 0 ? (
+          <p className="border-t border-slate-200 p-3 text-sm text-slate-500">該当するデータはありません。</p>
+        ) : (
+          <div className="overflow-x-auto border-t border-slate-200">
+            <table className="min-w-[1060px] border-collapse text-left text-xs">
+              <thead className="sticky top-0 bg-slate-100 text-slate-600">
+                <tr>
+                  {["販売日", "担当者", "商品区分", "商品名", "品番", "数量", "販売金額", "値引率", "使用年数", "交換理由", "備考"].map((label) => (
+                    <th key={label} className="whitespace-nowrap border-b border-r border-slate-200 px-3 py-2 font-black last:border-r-0">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRecords.map((record) => {
+                  const category = getRecordCategory(record);
+                  const isDeodorantRecord = category === "deodorant";
+                  return (
+                    <tr key={record.id} className="odd:bg-white even:bg-slate-50">
+                      <DataCell>{record.sold_on}</DataCell>
+                      <DataCell>{record.staff?.name ?? "-"}</DataCell>
+                      <DataCell>{getCategoryLabel(category)}</DataCell>
+                      <DataCell>{record.variant_name_snapshot}</DataCell>
+                      <DataCell>{record.product_code_snapshot}</DataCell>
+                      <DataCell>{record.quantity}{isDeodorantRecord ? "個" : "台"}</DataCell>
+                      <DataCell>{isDeodorantRecord ? "-" : formatYen(record.sales_amount)}</DataCell>
+                      <DataCell>{isDeodorantRecord ? "-" : `${record.discount_rate ?? 0}%`}</DataCell>
+                      <DataCell>{isDeodorantRecord ? "-" : record.usage_period}</DataCell>
+                      <DataCell>{isDeodorantRecord ? "-" : record.replacement_reason || "-"}</DataCell>
+                      <DataCell>{record.notes || "-"}</DataCell>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DataCell({ children }: { children: React.ReactNode }) {
+  return (
+    <td className="whitespace-nowrap border-b border-r border-slate-200 px-3 py-2.5 font-bold text-slate-700 last:border-r-0">
+      {children}
+    </td>
+  );
+}
+
 function SalesHistory({
   title = "登録履歴",
   records,
@@ -1008,6 +1109,17 @@ const replacementReasons = [
   "機能性"
 ];
 
+function getRecordCategory(record: SalesRecord) {
+  return productLines.find((line) => line.key === record.products?.product_group_id)?.category;
+}
+
+function getCategoryLabel(category?: "toilet" | "deodorant" | "ecoaqua") {
+  if (category === "toilet") return "トイレ";
+  if (category === "deodorant") return "脱臭";
+  if (category === "ecoaqua") return "エコアクア";
+  return "-";
+}
+
 function getLocalDateValue() {
   const today = new Date();
   const year = today.getFullYear();
@@ -1065,13 +1177,29 @@ function OverviewView() {
             開く
           </a>
         </div>
-        <object
-          data="/campaign-assets/lwt-kyushu-campaign.pdf"
-          type="application/pdf"
-          className="h-[520px] w-full"
+        <div className="border-b border-slate-100 p-3">
+          <a
+            href="/campaign-assets/lwt-kyushu-campaign.pdf"
+            target="_blank"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#f37021] text-sm font-black text-white"
+          >
+            <ExternalLink size={16} />
+            キャンペーン資料を開く
+          </a>
+        </div>
+        <a
+          href="/campaign-assets/lwt-kyushu-campaign.pdf"
+          target="_blank"
+          className="block bg-slate-50 p-3"
         >
-          <a href="/campaign-assets/lwt-kyushu-campaign.pdf">PDFを開く</a>
-        </object>
+          <Image
+            src="/campaign-assets/lwt-kyushu-campaign-preview.png"
+            alt="LWT九州協賛 CW販売キャンペーン資料の表紙"
+            width={780}
+            height={540}
+            className="h-auto w-full rounded-md border border-slate-200 bg-white"
+          />
+        </a>
       </div>
     </section>
   );
