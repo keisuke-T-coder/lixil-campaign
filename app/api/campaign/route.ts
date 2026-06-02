@@ -32,7 +32,7 @@ export async function GET() {
         supabase
           .from("sales_records")
           .select(
-            "id, sold_on, quantity, product_code_snapshot, product_name_snapshot, variant_name_snapshot, discount_rate, sales_amount, usage_period, replacement_reason, notes, created_at, staff(name), products(product_group_id)"
+            "id, sold_on, quantity, product_code_snapshot, product_name_snapshot, variant_name_snapshot, list_price_snapshot, discount_rate, sales_amount, usage_period, replacement_reason, notes, created_at, staff(name), products(product_group_id)"
           )
           .eq("campaign_id", CAMPAIGN_ID)
           .order("created_at", { ascending: false })

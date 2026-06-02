@@ -14,7 +14,21 @@ Supabase の `Table` はスプレッドシートの「シート」、`Column` �
 4. このリポジトリの `supabase/setup.sql` をすべてコピーする。
 5. SQL Editor の入力欄へ貼り付ける。
 6. 右下の `Run` を押す。
-7. 結果に `setup completed` が表示されることを確認する。
+7. 結果に `toilet product master updated` が表示されることを確認する。
+
+## 既存プロジェクトの商品マスター更新
+
+すでにSupabaseの初期設定を終えている場合は、新しいトイレ品番と税別定価を追加するSQLを1回だけ実行します。既存の販売履歴は削除されません。
+
+1. Supabase Dashboardで対象プロジェクトを開く。
+2. 左メニューの `SQL Editor` を押す。
+3. `New query` を押す。
+4. このリポジトリの `supabase/migrations/20260602_toilet_product_master.sql` をすべてコピーする。
+5. SQL Editorの入力欄へ貼り付ける。
+6. 右下の `Run` を押す。
+7. 結果に `toilet product master updated` と表示されることを確認する。
+
+新規プロジェクトでは、更新内容を含む `supabase/setup.sql` を実行すれば追加作業は不要です。
 
 ## 作成確認
 
