@@ -45,6 +45,7 @@ type SalesRecord = {
   product_code_snapshot: string;
   product_name_snapshot: string;
   variant_name_snapshot: string;
+  list_price_snapshot: number;
   discount_rate: number;
   sales_amount: number;
   usage_period: string;
@@ -71,6 +72,7 @@ const productColors = {
   satis: { bg: "bg-orange-50", border: "border-l-orange-300", text: "text-orange-700" },
   ameju: { bg: "bg-cyan-50", border: "border-l-cyan-300", text: "text-cyan-700" },
   pleat: { bg: "bg-violet-50", border: "border-l-violet-300", text: "text-violet-700" },
+  refresh: { bg: "bg-teal-50", border: "border-l-teal-300", text: "text-teal-700" },
   seat: { bg: "bg-lime-50", border: "border-l-lime-300", text: "text-lime-700" },
   otherToilet: { bg: "bg-slate-100", border: "border-l-slate-300", text: "text-slate-700" },
   deodorant: { bg: "bg-rose-50", border: "border-l-rose-300", text: "text-rose-700" },
@@ -78,10 +80,11 @@ const productColors = {
 };
 
 const quickProductCodes: Record<ProductKey, string> = {
-  satis: "SATIS_G",
-  ameju: "AMEJU_INTEGRATED",
-  pleat: "PLEAT",
-  seat: "CW-PASSO",
+  satis: "DV-S815",
+  ameju: "DT-Z381",
+  pleat: "DT-CL114AU",
+  refresh: "DWV-SA23G",
+  seat: "CW-EA21A",
   otherToilet: "TOILET-OTHER",
   deodorant: "CWA-29",
   ecoaqua: "SPA-U"
@@ -564,9 +567,11 @@ function InputView({
     () => productMaster.filter((product) => product.category === selectedCategory),
     [selectedCategory]
   );
-  const [selectedCode, setSelectedCode] = useState("SATIS_G");
+  const [selectedCode, setSelectedCode] = useState("DV-S815");
   const [customCode, setCustomCode] = useState("");
   const [selectedProductName, setSelectedProductName] = useState(productMaster[0].name);
+  const [quantity, setQuantity] = useState(1);
+  const [salesAmount, setSalesAmount] = useState(productMaster[0].price);
   const [editingRecord, setEditingRecord] = useState<SalesRecord | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [soldOn, setSoldOn] = useState("");
@@ -582,8 +587,12 @@ function InputView({
     () => productVariants.find((product) => product.code === selectedCode) ?? productVariants[0],
     [productVariants, selectedCode]
   );
-  const isCustomCode = selectedCode === "CW-OTHER" || selectedCode === "TOILET-OTHER";
+  const isCustomCode = selectedCode === "TOILET-OTHER";
   const isDeodorant = selectedCategory === "脱臭";
+
+  useEffect(() => {
+    setSalesAmount(selectedProduct.price * quantity);
+  }, [selectedProduct.code, selectedProduct.price, quantity]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -618,7 +627,7 @@ function InputView({
 
   function handleCategoryChange(nextCategory: string) {
     const defaultCode =
-      nextCategory === "脱臭" ? "CWA-29" : nextCategory === "トイレ" ? "SATIS_G" : undefined;
+      nextCategory === "脱臭" ? "CWA-29" : nextCategory === "トイレ" ? "DV-S815" : undefined;
     const firstProduct =
       productMaster.find((product) => product.code === defaultCode) ??
       productMaster.find((product) => product.category === nextCategory);
@@ -631,10 +640,7 @@ function InputView({
   }
 
   function handleProductNameChange(nextProductName: string) {
-    const defaultCode = nextProductName === "サティス" ? "SATIS_G" : undefined;
-    const firstVariant =
-      filteredProducts.find((product) => product.code === defaultCode) ??
-      filteredProducts.find((product) => product.name === nextProductName);
+    const firstVariant = filteredProducts.find((product) => product.name === nextProductName);
     setSelectedProductName(nextProductName);
     setCustomCode("");
     if (firstVariant) {
@@ -778,11 +784,22 @@ function InputView({
             >
               {productVariants.map((product) => (
                 <option key={product.code} value={product.code}>
-                  {"variant" in product ? product.variant : product.code}
+                  {product.code} / {formatYen(product.price)}
                 </option>
               ))}
             </select>
           )}
+        </Field>
+        <Field label="数量">
+          <input
+            name="数量"
+            type="number"
+            min="1"
+            value={quantity}
+            onChange={(event) => setQuantity(Math.max(1, Number(event.target.value)))}
+            required
+            className={fieldClass}
+          />
         </Field>
         {isDeodorant ? (
           <>
@@ -795,10 +812,10 @@ function InputView({
           <>
             <Field label="販売金額">
               <input
-                key={selectedProduct.code}
                 name="販売金額"
                 inputMode="numeric"
-                defaultValue={selectedProduct.price}
+                value={salesAmount}
+                onChange={(event) => setSalesAmount(Number(event.target.value))}
                 className={fieldClass}
               />
             </Field>
@@ -1036,58 +1053,12 @@ function SalesHistory({
               </div>
 
               {editingRecord?.id === record.id && (
-                <form onSubmit={onUpdate} className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
-                  <Field label="販売日">
-                    <input name="sold_on" type="date" defaultValue={record.sold_on} required className={fieldClass} />
-                  </Field>
-                  <Field label="数量">
-                    <input name="quantity" type="number" min="1" defaultValue={record.quantity} required className={fieldClass} />
-                  </Field>
-                  {isDeodorantRecord ? (
-                    <>
-                      <input type="hidden" name="sales_amount" value="0" />
-                      <input type="hidden" name="discount_rate" value="0" />
-                      <input type="hidden" name="usage_period" value="5年未満" />
-                      <input type="hidden" name="replacement_reason" value="" />
-                    </>
-                  ) : (
-                    <>
-                      <Field label="販売金額">
-                        <input name="sales_amount" inputMode="numeric" defaultValue={record.sales_amount} required className={fieldClass} />
-                      </Field>
-                      <Field label="値引率">
-                        <select name="discount_rate" defaultValue={record.discount_rate} required className={fieldClass}>
-                          {[0, 5, 10, 15, 20, 25, 30].map((rate) => (
-                            <option key={rate} value={rate}>{rate}%</option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="使用年数">
-                        <select name="usage_period" defaultValue={record.usage_period} required className={fieldClass}>
-                          <option value="5年未満">5年未満</option>
-                          <option value="6〜9年">6〜9年</option>
-                          <option value="10年以上">10年以上</option>
-                        </select>
-                      </Field>
-                      <Field label="交換理由">
-                        <select name="replacement_reason" defaultValue={record.replacement_reason} required className={fieldClass}>
-                          {replacementReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
-                        </select>
-                      </Field>
-                    </>
-                  )}
-                  <Field label="備考">
-                    <textarea name="notes" defaultValue={record.notes} rows={2} className={fieldClass} />
-                  </Field>
-                  <div className="flex items-end gap-2">
-                    <button type="submit" className="h-11 flex-1 rounded-lg bg-[#f37021] text-sm font-black text-white">
-                      更新
-                    </button>
-                    <button type="button" onClick={onCancel} className="h-11 rounded-lg border border-slate-200 px-3 text-sm font-bold text-slate-600">
-                      キャンセル
-                    </button>
-                  </div>
-                </form>
+                <SalesHistoryEditForm
+                  record={record}
+                  isDeodorantRecord={isDeodorantRecord}
+                  onCancel={onCancel}
+                  onUpdate={onUpdate}
+                />
               )}
             </article>
             );
@@ -1095,6 +1066,101 @@ function SalesHistory({
         </div>
       )}
     </div>
+  );
+}
+
+function SalesHistoryEditForm({
+  record,
+  isDeodorantRecord,
+  onCancel,
+  onUpdate
+}: {
+  record: SalesRecord;
+  isDeodorantRecord: boolean;
+  onCancel: () => void;
+  onUpdate: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  const [quantity, setQuantity] = useState(record.quantity);
+  const [salesAmount, setSalesAmount] = useState(record.sales_amount);
+  const unitPrice =
+    record.list_price_snapshot || Math.round(record.sales_amount / Math.max(record.quantity, 1));
+
+  function handleQuantityChange(nextQuantity: number) {
+    const safeQuantity = Math.max(1, nextQuantity);
+    setQuantity(safeQuantity);
+    if (!isDeodorantRecord) {
+      setSalesAmount(unitPrice * safeQuantity);
+    }
+  }
+
+  return (
+    <form onSubmit={onUpdate} className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
+      <Field label="販売日">
+        <input name="sold_on" type="date" defaultValue={record.sold_on} required className={fieldClass} />
+      </Field>
+      <Field label="数量">
+        <input
+          name="quantity"
+          type="number"
+          min="1"
+          value={quantity}
+          onChange={(event) => handleQuantityChange(Number(event.target.value))}
+          required
+          className={fieldClass}
+        />
+      </Field>
+      {isDeodorantRecord ? (
+        <>
+          <input type="hidden" name="sales_amount" value="0" />
+          <input type="hidden" name="discount_rate" value="0" />
+          <input type="hidden" name="usage_period" value="5年未満" />
+          <input type="hidden" name="replacement_reason" value="" />
+        </>
+      ) : (
+        <>
+          <Field label="販売金額">
+            <input
+              name="sales_amount"
+              inputMode="numeric"
+              value={salesAmount}
+              onChange={(event) => setSalesAmount(Number(event.target.value))}
+              required
+              className={fieldClass}
+            />
+          </Field>
+          <Field label="値引率">
+            <select name="discount_rate" defaultValue={record.discount_rate} required className={fieldClass}>
+              {[0, 5, 10, 15, 20, 25, 30].map((rate) => (
+                <option key={rate} value={rate}>{rate}%</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="使用年数">
+            <select name="usage_period" defaultValue={record.usage_period} required className={fieldClass}>
+              <option value="5年未満">5年未満</option>
+              <option value="6〜9年">6〜9年</option>
+              <option value="10年以上">10年以上</option>
+            </select>
+          </Field>
+          <Field label="交換理由">
+            <select name="replacement_reason" defaultValue={record.replacement_reason} required className={fieldClass}>
+              {replacementReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+            </select>
+          </Field>
+        </>
+      )}
+      <Field label="備考">
+        <textarea name="notes" defaultValue={record.notes} rows={2} className={fieldClass} />
+      </Field>
+      <div className="flex items-end gap-2">
+        <button type="submit" className="h-11 flex-1 rounded-lg bg-[#f37021] text-sm font-black text-white">
+          更新
+        </button>
+        <button type="button" onClick={onCancel} className="h-11 rounded-lg border border-slate-200 px-3 text-sm font-bold text-slate-600">
+          キャンセル
+        </button>
+      </div>
+    </form>
   );
 }
 
