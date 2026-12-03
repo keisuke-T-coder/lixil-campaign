@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LIXILキャンペーン進捗管理アプリ</title>
+    <style>
+      :root {
+        --orange: #f37021;
+        --orange-soft: #fff1e8;
+        --ink: #172033;
+        --muted: #64748b;
+        --line: #dce3ea;
+        --sky: #eaf6ff;
+        --green: #eafaf3;
+        --amber: #fff8df;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        width: 1080px;
+        background: #eef2f5;
+        color: var(--ink);
+        font-family: Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+      }
+      .sheet {
+        width: 1080px;
+        min-height: 1920px;
+        background: #fff;
+      }
+      header {
+        position: relative;
+        padding: 62px 70px 54px;
+        overflow: hidden;
+        background: var(--orange);
+        color: #fff;
+      }
+      header:after {
+        content: "";
+        position: absolute;
+        right: -84px;
+        bottom: -116px;
+        width: 360px;
+        height: 360px;
+        border: 44px solid rgba(255,255,255,.14);
+        border-radius: 50%;
+      }
+      .eyebrow {
+        margin: 0 0 18px;
+        font-size: 23px;
+        font-weight: 800;
+      }
+      h1 {
+        margin: 0;
+        font-size: 58px;
+        line-height: 1.22;
+        letter-spacing: 0;
+      }
+      .lead {
+        max-width: 760px;
+        margin: 22px 0 0;
+        font-size: 26px;
+        font-weight: 700;
+        line-height: 1.65;
+      }
+      main { padding: 44px 58px 52px; }
+      h2 {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 0 0 22px;
+        color: var(--ink);
+        font-size: 31px;
+      }
+      h2 span {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--orange);
+        color: #fff;
+        font-size: 20px;
+      }
+      .section { margin-top: 42px; }
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1.08fr .92fr;
+        gap: 22px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: 0 7px 18px rgba(30, 41, 59, .07);
+      }
+      .summary { padding: 24px; }
+      .summary strong {
+        display: block;
+        color: var(--orange);
+        font-size: 21px;
+      }
+      .summary h3 {
+        margin: 10px 0 14px;
+        font-size: 31px;
+      }
+      .summary p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 20px;
+        line-height: 1.65;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-top: 18px;
+      }
+      .metric {
+        padding: 15px;
+        border-radius: 9px;
+        background: #f7f9fb;
+      }
+      .metric small { color: var(--muted); font-weight: 700; }
+      .metric b { display: block; margin-top: 7px; font-size: 24px; }
+      .phone {
+        padding: 18px;
+        border: 8px solid #1f2937;
+        border-radius: 28px;
+        background: #fff;
+      }
+      .phone-top {
+        width: 92px;
+        height: 9px;
+        margin: -2px auto 17px;
+        border-radius: 8px;
+        background: #1f2937;
+      }
+      .phone h3 { margin: 0 0 10px; font-size: 19px; }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 4px;
+        font-size: 12px;
+      }
+      th { color: var(--muted); font-weight: 800; }
+      td {
+        padding: 8px 4px;
+        border-radius: 5px;
+        text-align: center;
+        font-weight: 800;
+      }
+      td:first-child { text-align: left; color: #334155; }
+      .minami { background: var(--sky); }
+      .nitta { background: var(--green); }
+      .toku { background: var(--amber); }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      .tab {
+        min-height: 176px;
+        padding: 23px 17px;
+        border: 1px solid var(--line);
+        border-top: 6px solid var(--orange);
+        border-radius: 11px;
+        background: #fff;
+      }
+      .tab b { display: block; color: var(--orange); font-size: 24px; }
+      .tab p {
+        margin: 12px 0 0;
+        color: #475569;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.6;
+      }
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 34px;
+      }
+      .step {
+        position: relative;
+        min-height: 188px;
+        padding: 23px;
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid var(--line);
+      }
+      .step:not(:last-child):after {
+        content: "›";
+        position: absolute;
+        top: 61px;
+        right: -27px;
+        color: var(--orange);
+        font-size: 58px;
+        font-weight: 900;
+      }
+      .step i {
+        display: grid;
+        width: 39px;
+        height: 39px;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--orange);
+        color: #fff;
+        font-size: 19px;
+        font-style: normal;
+        font-weight: 900;
+      }
+      .step b { display: block; margin-top: 14px; font-size: 22px; }
+      .step p {
+        margin: 10px 0 0;
+        color: var(--muted);
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1.55;
+      }
+      .rules {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+      .rule {
+        padding: 20px;
+        border-radius: 11px;
+        color: #334155;
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1.55;
+      }
+      .rule b { display: block; margin-bottom: 7px; font-size: 21px; }
+      .rule:nth-child(1) { background: var(--orange-soft); }
+      .rule:nth-child(2) { background: #fff1f2; }
+      .rule:nth-child(3) { background: #eef6ff; }
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 42px;
+        padding: 24px 28px;
+        border-radius: 12px;
+        background: #172033;
+        color: #fff;
+      }
+      footer b { font-size: 25px; }
+      footer span { color: #fbbf94; font-size: 18px; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <header>
+        <p class="eyebrow">LIXIL 九州協賛キャンペーン</p>
+        <h1>販売の今が見える。<br />次の提案につながる。</h1>
+        <p class="lead">現場MEの入力負担を抑えながら、3名の販売進捗をスマホで素早く確認できる進捗管理アプリ。</p>
+      </header>
+      <main>
+        <section class="hero-grid">
+          <div class="panel summary">
+            <strong>ひとつの画面で進捗を共有</strong>
+            <h3>LIXILキャンペーン進捗管理</h3>
+            <p>南・新田・徳重の販売状況を一覧化。トイレ、脱臭カートリッジ、エコアクアの実績を分けて管理します。</p>
+            <div class="metrics">
+              <div class="metric"><small>トイレ販売台数</small><b>3台</b></div>
+              <div class="metric"><small>トイレ販売金額</small><b>¥480,600</b></div>
+            </div>
+          </div>
+          <div class="phone">
+            <div class="phone-top"></div>
+            <h3>2026 夏キャンペーン</h3>
+            <table>
+              <tr><th>商品</th><th>南</th><th>新田</th><th>徳重</th></tr>
+              <tr><td>サティス</td><td class="minami">0</td><td class="nitta">0</td><td class="toku">0</td></tr>
+              <tr><td>アメージュ</td><td class="minami">0</td><td class="nitta">0</td><td class="toku">1</td></tr>
+              <tr><td>プレアス</td><td class="minami">0</td><td class="nitta">0</td><td class="toku">0</td></tr>
+              <tr><td>シート</td><td class="minami">0</td><td class="nitta">0</td><td class="toku">2</td></tr>
+              <tr><td>脱臭</td><td class="minami">0</td><td class="nitta">0</td><td class="toku">0</td></tr>
+              <tr><td>エコアクア</td><td class="minami">0</td><td class="nitta">0</td><td class="toku">0</td></tr>
+            </table>
+          </div>
+        </section>
+
+        <section class="section">
+          <h2><span>4</span>迷わず使える4つの画面</h2>
+          <div class="tabs">
+            <div class="tab"><b>進捗</b><p>3名の実績を一覧表示。セルをタップすると担当者・商品別の履歴を確認できます。</p></div>
+            <div class="tab"><b>入力</b><p>販売日、担当者、商品、提案内容をスマホから素早く登録できます。</p></div>
+            <div class="tab"><b>データ</b><p>保存済みデータを表形式で確認。担当者・商品区分で絞り込みできます。</p></div>
+            <div class="tab"><b>概要</b><p>キャンペーン資料と報酬ルールをいつでも確認できます。</p></div>
+          </div>
+        </section>
+
+        <section class="section">
+          <h2><span>3</span>現場で完結するシンプルな流れ</h2>
+          <div class="flow">
+            <div class="step"><i>1</i><b>進捗を見る</b><p>3名の販売状況とインセンティブを一画面で確認。</p></div>
+            <div class="step"><i>2</i><b>その場で入力</b><p>販売日は当日を自動入力。商品も選択式で迷いません。</p></div>
+            <div class="step"><i>3</i><b>履歴を活用</b><p>保存データを見返し、次の提案や修正に活かせます。</p></div>
+          </div>
+        </section>
+
+        <section class="section">
+          <h2><span>!</span>集計ルールもわかりやすく</h2>
+          <div class="rules">
+            <div class="rule"><b>トイレ</b>販売金額に応じて報酬を自動集計。NEXTまでの金額も表示。</div>
+            <div class="rule"><b>脱臭カートリッジ</b>トイレ販売金額と分けて管理。1個につき500円。</div>
+            <div class="rule"><b>エコアクア</b>別ランキングで管理。2台以上でランキング対象。</div>
+          </div>
+        </section>
+
+        <footer>
+          <b>入力はかんたん。進捗はひと目で。</b>
+          <span>スマホ中心・PCでも利用可能</span>
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>
