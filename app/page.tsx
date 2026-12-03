@@ -2,10 +2,11 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import Image from "next/image";
+import { CampaignDraftForm } from "./components/campaign-draft-form";
+import { calculateCampaignReward, calculateCategoryReward, defaultProgressRules, getCampaignProgressRules, progressCategoryId, progressCategoryLabel, ProgressRules } from "./lib/campaign-progress-rules";
 import {
   ArrowLeft,
   BarChart3,
-  CalendarDays,
   Check,
   ChevronRight,
   ClipboardList,
@@ -23,9 +24,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  campaigns,
   formatYen,
-  getToiletReward,
   productLines,
   productMaster,
   progressByStaff,
@@ -36,7 +35,12 @@ import {
   STORAGE_KEY
 } from "./lib/campaign-data";
 
-type Screen = "top" | "campaign";
+type Screen = "top" | "campaign" | "draft";
+type CampaignRow = { id: string; name: string; start_date: string; end_date: string };
+type InputProduct = { code: string; name: string; category: string; price: number };
+type CampaignDetail =
+  | { status: "error" }
+  | { status: "ready"; progress: ProgressByStaff; records: SalesRecord[]; catalog: InputProduct[]; rules: ProgressRules };
 type Tab = "progress" | "input" | "data" | "overview";
 type SalesRecord = {
   id: string;
@@ -93,17 +97,32 @@ const quickProductCodes: Record<ProductKey, string> = {
 export default function Home() {
   const [screen, setScreen] = useState<Screen>("top");
   const [tab, setTab] = useState<Tab>("progress");
-  const [progress, setProgress] = useState<ProgressByStaff>(progressByStaff);
-  const [records, setRecords] = useState<SalesRecord[]>([]);
   const [quickProductKey, setQuickProductKey] = useState<ProductKey | null>(null);
   const [quickStaff, setQuickStaff] = useState<StaffName | null>(null);
-  const currentCampaign = campaigns[0];
+  const [campaignList, setCampaignList] = useState<CampaignRow[] | null>(null);
+  const [currentCampaign, setCurrentCampaign] = useState<CampaignRow | null>(null);
+  const [listError, setListError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [managedCampaign, setManagedCampaign] = useState<CampaignRow | null>(null);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
+  const [details, setDetails] = useState<Record<string, CampaignDetail>>({});
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const statusOf = (campaign: CampaignRow) => today > campaign.end_date ? "終了" : today < campaign.start_date ? "開催予定" : "開催中";
+  const campaignId = currentCampaign?.id;
+  const legacy = campaignId === "2026_SUMMER";
+  const detail = campaignId ? details[campaignId] : undefined;
+  const detailState = detail?.status ?? "loading";
+  const progress = detail?.status === "ready" ? detail.progress : progressByStaff;
+  const records = detail?.status === "ready" ? detail.records : [];
+  const catalog = detail?.status === "ready" ? detail.catalog : [];
+  const rules = detail?.status === "ready" ? detail.rules : defaultProgressRules;
 
   const loadProgress = useCallback(async () => {
-    const response = await fetch("/api/campaign", { cache: "no-store" });
-    if (!response.ok) return;
+    if (!campaignId) return;
+    try {
+    const response = await fetch(`/api/campaign?campaignId=${encodeURIComponent(campaignId)}`, { cache: "no-store" });
     const payload = await response.json();
-    if (!payload.ok || payload.mock || !Array.isArray(payload.progress)) return;
+    if (!response.ok || !payload.ok || payload.campaignId !== campaignId || !Array.isArray(payload.progress)) throw new Error();
 
     const nextProgress = structuredClone(progressByStaff);
     for (const row of payload.progress) {
@@ -112,17 +131,39 @@ export default function Home() {
       if (STAFF.includes(staff) && product in nextProgress[staff]) {
         nextProgress[staff][product] = {
           quantity: Number(row.quantity),
-          amount: Number(row.sales_amount)
+          amount: Number(row.sales_amount),
+          listAmount: Number(row.list_price_amount ?? 0)
         };
       }
     }
-    setProgress(nextProgress);
-    setRecords(Array.isArray(payload.records) ? payload.records : []);
-  }, []);
+    setDetails((previous) => ({ ...previous, [campaignId]: {
+      status: "ready", progress: nextProgress, records: payload.records ?? [], catalog: payload.catalog ?? [],
+      rules: getCampaignProgressRules(campaignId, payload.progressRules)
+    } }));
+    } catch {
+      setDetails((previous) => ({ ...previous, [campaignId]: { status: "error" } }));
+    }
+  }, [campaignId]);
 
   useEffect(() => {
     void loadProgress();
   }, [loadProgress]);
+
+  const loadCampaignList = useCallback(async () => {
+    setListError("");
+    try {
+      const response = await fetch("/api/campaign", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.campaigns)) throw new Error();
+      setCampaignList(data.campaigns);
+    } catch {
+      setListError("Supabaseからキャンペーン一覧を読み込めませんでした。");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCampaignList();
+  }, [loadCampaignList]);
 
   function handleQuickInput(productKey: ProductKey, staff?: StaffName) {
     setQuickProductKey(productKey);
@@ -143,9 +184,57 @@ export default function Home() {
               className="space-y-4"
             >
               <TopHeader />
-              <CurrentCampaignCard progress={progress} onOpen={() => setScreen("campaign")} />
-              <PastCampaigns />
+              <button type="button" className={fieldClass} onClick={() => {
+                setManagedCampaign(null); setDeletingCampaign(false); setNotice(""); setScreen("draft");
+              }}>キャンペーンを追加</button>
+              {notice && <p role="status" className="text-sm">{notice}</p>}
+              {listError ? (
+                <div role="alert" className="space-y-2">
+                  <p className="text-sm text-red-700">{listError}</p>
+                  <button className={fieldClass} onClick={() => void loadCampaignList()}>再読み込み</button>
+                </div>
+              ) : campaignList === null ? <p role="status">読み込み中…</p> : (
+                [["開催中", "開催中"], ["開催予定", "開催予定"], ["終了", "過去履歴"]].map(([status, title]) => {
+                  const rows = campaignList.filter((campaign) => statusOf(campaign) === status);
+                  return <section key={status} className="space-y-2">
+                    <h2 className="text-sm font-bold">{title}</h2>
+                    {rows.length === 0 && <p className="text-sm text-slate-500">該当するキャンペーンはありません</p>}
+                    {rows.map((campaign) => (
+                      <div key={campaign.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 p-2">
+                      <button type="button" className="flex min-w-0 flex-1 items-center justify-between gap-3 p-1 text-left" onClick={() => {
+                        setCurrentCampaign(campaign);
+                        setDetails((previous) => {
+                          const next = { ...previous };
+                          delete next[campaign.id];
+                          return next;
+                        });
+                        setQuickStaff(null);
+                        setQuickProductKey(null);
+                        setTab("progress");
+                        setScreen("campaign");
+                      }}>
+                        <span className="min-w-0 break-words"><strong>{campaign.name}</strong><span className="block text-xs text-slate-600">{campaign.start_date} 〜 {campaign.end_date}</span></span>
+                        <ChevronRight size={16} className="shrink-0" />
+                      </button>
+                      <button type="button" className="grid size-11 place-items-center rounded-md border border-slate-200" aria-label={`${campaign.name}を修正`} title="修正" onClick={() => {
+                        setManagedCampaign(campaign); setDeletingCampaign(false); setNotice(""); setScreen("draft");
+                      }}><Pencil size={16} /></button>
+                      <button type="button" className="grid size-11 place-items-center rounded-md border border-red-200 text-red-700" aria-label={`${campaign.name}を削除`} title="削除" onClick={() => {
+                        setManagedCampaign(campaign); setDeletingCampaign(true); setNotice(""); setScreen("draft");
+                      }}><Trash2 size={16} /></button>
+                      </div>
+                    ))}
+                  </section>;
+                })
+              )}
             </motion.div>
+          ) : screen === "draft" ? (
+            <motion.div key="draft"><CampaignDraftForm campaignId={managedCampaign?.id} deleteName={deletingCampaign ? managedCampaign?.name : undefined}
+              onBack={() => setScreen("top")} onPublished={(message) => {
+              setNotice(message);
+              setScreen("top");
+              void loadCampaignList();
+            }} /></motion.div>
           ) : (
             <motion.div
               key="campaign"
@@ -157,36 +246,53 @@ export default function Home() {
               <div className="flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={() => setScreen("top")}
+                  onClick={() => { setCurrentCampaign(null); setScreen("top"); }}
                   className="grid size-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm"
                   aria-label="トップへ戻る"
                 >
                   <ArrowLeft size={18} />
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-[#f37021]">{currentCampaign.status}</p>
-                  <h1 className="truncate text-lg font-bold text-slate-950">{currentCampaign.name}</h1>
+                  <p className="text-xs font-semibold text-[#f37021]">{currentCampaign && statusOf(currentCampaign)}</p>
+                  <h1 className="truncate text-lg font-bold text-slate-950">{currentCampaign?.name}</h1>
                 </div>
               </div>
               <TabBar active={tab} onChange={setTab} />
-              {tab === "progress" && (
+              {detailState === "loading" && <p role="status">実績を読み込み中…</p>}
+              {detailState === "error" && <p role="alert">Supabaseから実績を読み込めませんでした。</p>}
+              {tab === "progress" && detailState === "ready" && !legacy && catalog.length === 0 && records.length === 0 && (
+                <p role="status" className="rounded-lg border border-slate-200 p-3 text-sm text-slate-600">
+                  対象商品・販売実績はまだありません。
+                </p>
+              )}
+              {tab === "progress" && detailState === "ready" && (legacy || catalog.length > 0 || records.length > 0) && (
                 <ProgressView
                   progress={progress}
+                  rules={rules}
+                  catalog={catalog}
+                  useCatalogCategories={!legacy}
                   records={records}
                   onSaved={loadProgress}
                   onQuickInput={handleQuickInput}
+                  readOnly={!legacy}
                 />
               )}
-              {tab === "input" && (
+              {tab === "input" && detailState === "ready" && currentCampaign && (legacy || catalog.length > 0) && (
                 <InputView
+                  key={currentCampaign.id}
+                  campaign={currentCampaign}
+                  catalog={legacy ? productMaster : catalog}
                   records={records}
                   initialProductKey={quickProductKey}
                   initialStaff={quickStaff}
                   onSaved={loadProgress}
                 />
               )}
-              {tab === "data" && <DataView records={records} />}
-              {tab === "overview" && <OverviewView />}
+              {tab === "input" && detailState === "ready" && !legacy && catalog.length === 0 && (
+                <p>対象商品が未登録です。キャンペーン一覧の鉛筆ボタンから商品を追加してください。</p>
+              )}
+              {tab === "data" && detailState === "ready" && <DataView records={records} />}
+              {tab === "overview" && (legacy ? <OverviewView /> : <p>概要は未登録です。</p>)}
             </motion.div>
           )}
         </AnimatePresence>
@@ -206,82 +312,6 @@ function TopHeader() {
         南・新田・徳重の販売進捗を、現場で素早く確認して入力できます。
       </p>
     </header>
-  );
-}
-
-function CurrentCampaignCard({
-  progress,
-  onOpen
-}: {
-  progress: ProgressByStaff;
-  onOpen: () => void;
-}) {
-  const totalUnits = STAFF.reduce((sum, staff) => sum + getToiletQuantity(progress, staff), 0);
-  const totalAmount = STAFF.reduce((sum, staff) => sum + getToiletAmount(progress, staff), 0);
-  const target = 3000000;
-  const progressPercent = Math.min(Math.round((totalAmount / target) * 100), 100);
-
-  return (
-    <section className="rounded-lg border border-orange-100 bg-[#fff8f3] p-4 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold text-[#f37021]">現在開催中</p>
-          <h2 className="mt-1 text-xl font-black text-slate-950">2026 夏キャンペーン</h2>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-600">
-            <CalendarDays size={15} />
-            2026.06.01 - 08.31
-          </p>
-        </div>
-        <div className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#f37021] shadow-sm">
-          {progressPercent}%
-        </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <Metric label="販売台数" value={`${totalUnits}台`} />
-        <Metric label="販売金額" value={formatYen(totalAmount)} />
-      </div>
-
-      <div className="mt-4 h-2 rounded-full bg-white">
-        <div className="h-2 rounded-full bg-[#f37021]" style={{ width: `${progressPercent}%` }} />
-      </div>
-
-      <button
-        type="button"
-        onClick={onOpen}
-        className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#f37021] px-4 text-sm font-bold text-white shadow-sm"
-      >
-        キャンペーンを見る
-        <ChevronRight size={17} />
-      </button>
-    </section>
-  );
-}
-
-function PastCampaigns() {
-  return (
-    <section>
-      <h2 className="mb-2 px-1 text-sm font-bold text-slate-700">過去履歴</h2>
-      <div className="space-y-2">
-        {campaigns.slice(1).map((campaign) => (
-          <div
-            key={campaign.id}
-            className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-slate-950">{campaign.name}</p>
-                <p className="mt-1 text-xs text-slate-500">{campaign.period}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-sm font-black text-slate-950">22台</p>
-                <p className="text-xs font-bold text-slate-500">{formatYen(3412000)}</p>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -320,17 +350,56 @@ function TabBar({ active, onChange }: { active: Tab; onChange: (tab: Tab) => voi
 
 function ProgressView({
   progress,
+  rules,
+  catalog,
+  useCatalogCategories,
   records,
   onSaved,
-  onQuickInput
+  onQuickInput,
+  readOnly
 }: {
   progress: ProgressByStaff;
+  rules: ProgressRules;
+  catalog: InputProduct[];
+  useCatalogCategories: boolean;
   records: SalesRecord[];
   onSaved: () => Promise<void>;
   onQuickInput: (productKey: ProductKey, staff?: StaffName) => void;
+  readOnly: boolean;
 }) {
-  const totalUnits = STAFF.reduce((sum, staff) => sum + getToiletQuantity(progress, staff), 0);
-  const totalAmount = STAFF.reduce((sum, staff) => sum + getToiletAmount(progress, staff), 0);
+  const categoriesByCode = new Map(catalog.map(({ code, category }) => [code, progressCategoryId(category)]));
+  const toiletSalesByStaff = Object.fromEntries(STAFF.map((staff) => [staff, 0])) as Record<StaffName, number>;
+  const categoryQuantities = new Map<string, number>();
+  const categoryAmounts = new Map<string, number>();
+  const quantityKey = (staff: StaffName, category: string) => JSON.stringify([staff, category]);
+  if (useCatalogCategories) {
+    for (const record of records) {
+      const staff = record.staff?.name as StaffName;
+      if (!STAFF.includes(staff)) continue;
+      const category = categoriesByCode.get(record.product_code_snapshot);
+      if (category) {
+        const key = quantityKey(staff, category);
+        categoryQuantities.set(key, (categoryQuantities.get(key) ?? 0) + record.quantity);
+        const amount = rules.basis === "list" ? record.list_price_snapshot * record.quantity : record.sales_amount;
+        categoryAmounts.set(key, (categoryAmounts.get(key) ?? 0) + amount);
+      }
+      if (category === "toilet") toiletSalesByStaff[staff] += record.sales_amount;
+    }
+  }
+  const getCategoryQuantity = (staff: StaffName, category: string) => useCatalogCategories
+    ? categoryQuantities.get(quantityKey(staff, category)) ?? 0
+    : productLines.filter((line) => line.category === category).reduce((sum, line) => sum + progress[staff][line.key].quantity, 0);
+  const getCategoryAmount = (staff: StaffName, category: string) => useCatalogCategories
+    ? categoryAmounts.get(quantityKey(staff, category)) ?? 0
+    : productLines.filter((line) => line.category === category).reduce((sum, line) => {
+      const value = progress[staff][line.key];
+      return sum + (rules.basis === "list" ? value.listAmount ?? 0 : value.amount);
+    }, 0);
+  const getToiletSales = (staff: StaffName) => useCatalogCategories
+    ? toiletSalesByStaff[staff]
+    : getToiletAmount(progress, staff);
+  const totalUnits = STAFF.reduce((sum, staff) => sum + getCategoryQuantity(staff, "toilet"), 0);
+  const totalAmount = STAFF.reduce((sum, staff) => sum + getToiletSales(staff), 0);
   const [selectedHistory, setSelectedHistory] = useState<{
     productKey: ProductKey;
     staff?: StaffName;
@@ -385,7 +454,7 @@ function ProgressView({
           <div className="text-[11px] font-bold text-slate-500">商品</div>
           {STAFF.map((staff) => {
             const color = staffColors[staff];
-            const toiletAmount = getToiletAmount(progress, staff);
+            const toiletAmount = getToiletSales(staff);
             return (
               <div
                 key={staff}
@@ -419,7 +488,7 @@ function ProgressView({
                   {line.category === "toilet"
                     ? "対象"
                     : line.category === "deodorant"
-                      ? "500円"
+                    ? "個数"
                       : "別集計"}
                 </p>
               </button>
@@ -492,7 +561,8 @@ function ProgressView({
                 onCancel={() => setEditingRecord(null)}
                 onDelete={handleDelete}
                 onUpdate={handleUpdate}
-                onQuickCreate={() => onQuickInput(selectedProduct.key, selectedHistory.staff)}
+                readOnly={readOnly}
+                onQuickCreate={readOnly ? undefined : () => onQuickInput(selectedProduct.key, selectedHistory.staff)}
               />
             </div>
           </div>
@@ -501,10 +571,13 @@ function ProgressView({
 
       <div className="grid gap-2 sm:grid-cols-3">
         {STAFF.map((staff) => {
-          const amount = getToiletAmount(progress, staff);
-          const reward = getToiletReward(amount);
-          const deodorantQty = progress[staff].deodorant.quantity;
-          const ecoaqua = progress[staff].ecoaqua;
+          const amount = getCategoryAmount(staff, "toilet");
+          const reward = calculateCampaignReward(getToiletSales(staff), rules);
+          const hasToiletReward = rules.categories.includes("toilet") && rules.tiers.length > 0;
+          const categoryRewards = Object.entries(rules.categoryRewards).map(([category, rule]) => ({
+            category, ...calculateCategoryReward(rule, getCategoryQuantity(staff, category),
+              STAFF.map((candidate) => getCategoryQuantity(candidate, category)), getCategoryAmount(staff, category))
+          }));
           const staffColor = staffColors[staff];
 
           return (
@@ -517,18 +590,15 @@ function ProgressView({
                 <Trophy size={17} className={staffColor.text} />
               </div>
               <div className={`mt-2 rounded-md px-2 py-1.5 ${staffColor.bg}`}>
-                <p className="text-[10px] font-bold text-slate-500">トイレ販売金額</p>
+                <p className="break-words text-[10px] font-bold text-slate-500">トイレ{rules.basis === "list" ? "税別定価合計" : "販売金額"}</p>
                 <p className="mt-0.5 text-base font-black text-slate-950">{formatYen(amount)}</p>
               </div>
-              <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
-                <MiniStat label="現在報酬" value={formatYen(reward.currentReward)} />
-                <MiniStat label="NEXT" value={reward.nextAmount ? formatYen(reward.nextAmount) : "達成"} />
-                <MiniStat label="脱臭" value={formatYen(deodorantQty * 500)} />
-              </div>
-              <div className="mt-2 rounded-md bg-[#fff8f3] px-2 py-1.5 text-xs font-bold text-slate-700">
-                エコアクア {ecoaqua.quantity}台 / {formatYen(ecoaqua.amount)}
-                <span className="ml-1 text-[#f37021]">2台以上で対象</span>
-              </div>
+              {(hasToiletReward || categoryRewards.length > 0) && <div className="mt-2 grid grid-cols-2 gap-1.5 text-center">
+                <MiniStat label="現在報酬" value={formatYen(reward.reward + categoryRewards.reduce((sum, item) => sum + item.reward, 0))} />
+                {hasToiletReward && <MiniStat label="NEXT" value={reward.remaining !== null ? formatYen(reward.remaining) : "達成"} />}
+                {categoryRewards.map(({ category, rank, reward }) => <MiniStat key={category}
+                  label={`${progressCategoryLabel(category)}${rank === null ? "" : ` ${rank}位`}`} value={formatYen(reward)} />)}
+              </div>}
             </article>
           );
         })}
@@ -547,11 +617,15 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 }
 
 function InputView({
+  campaign,
+  catalog,
   records,
   initialProductKey,
   initialStaff,
   onSaved
 }: {
+  campaign: CampaignRow;
+  catalog: InputProduct[];
   records: SalesRecord[];
   initialProductKey: ProductKey | null;
   initialStaff: StaffName | null;
@@ -559,21 +633,22 @@ function InputView({
 }) {
   const [staff, setStaff] = useState<StaffName>("南");
   const productCategories = useMemo(
-    () => Array.from(new Set(productMaster.map((product) => product.category))),
-    []
+    () => Array.from(new Set(catalog.map((product) => product.category))),
+    [catalog]
   );
-  const [selectedCategory, setSelectedCategory] = useState(productMaster[0].category);
+  const [selectedCategory, setSelectedCategory] = useState(catalog[0].category);
   const filteredProducts = useMemo(
-    () => productMaster.filter((product) => product.category === selectedCategory),
-    [selectedCategory]
+    () => catalog.filter((product) => product.category === selectedCategory),
+    [catalog, selectedCategory]
   );
-  const [selectedCode, setSelectedCode] = useState("DV-S815");
+  const [selectedCode, setSelectedCode] = useState(catalog[0].code);
   const [customCode, setCustomCode] = useState("");
-  const [selectedProductName, setSelectedProductName] = useState(productMaster[0].name);
+  const [selectedProductName, setSelectedProductName] = useState(catalog[0].name);
   const [quantity, setQuantity] = useState(1);
-  const [salesAmount, setSalesAmount] = useState(productMaster[0].price);
+  const [salesAmount, setSalesAmount] = useState(catalog[0].price);
   const [editingRecord, setEditingRecord] = useState<SalesRecord | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
   const [soldOn, setSoldOn] = useState("");
   const productNames = useMemo(
     () => Array.from(new Set(filteredProducts.map((product) => product.name))),
@@ -587,7 +662,7 @@ function InputView({
     () => productVariants.find((product) => product.code === selectedCode) ?? productVariants[0],
     [productVariants, selectedCode]
   );
-  const isCustomCode = selectedCode === "TOILET-OTHER";
+  const isCustomCode = campaign.id === "2026_SUMMER" && selectedCode === "TOILET-OTHER";
   const isDeodorant = selectedCategory === "脱臭";
 
   useEffect(() => {
@@ -610,7 +685,7 @@ function InputView({
 
   useEffect(() => {
     if (!initialProductKey) return;
-    const product = productMaster.find(
+    const product = catalog.find(
       (candidate) => candidate.code === quickProductCodes[initialProductKey]
     );
     if (!product) return;
@@ -618,7 +693,7 @@ function InputView({
     setSelectedProductName(product.name);
     setSelectedCode(product.code);
     setCustomCode("");
-  }, [initialProductKey]);
+  }, [initialProductKey, catalog]);
 
   function handleStaffChange(nextStaff: StaffName) {
     setStaff(nextStaff);
@@ -629,8 +704,8 @@ function InputView({
     const defaultCode =
       nextCategory === "脱臭" ? "CWA-29" : nextCategory === "トイレ" ? "DV-S815" : undefined;
     const firstProduct =
-      productMaster.find((product) => product.code === defaultCode) ??
-      productMaster.find((product) => product.category === nextCategory);
+      catalog.find((product) => product.category === nextCategory && product.code === defaultCode) ??
+      catalog.find((product) => product.category === nextCategory);
     setSelectedCategory(nextCategory);
     setCustomCode("");
     if (firstProduct) {
@@ -652,17 +727,24 @@ function InputView({
     event.preventDefault();
     if (isSaving) return;
     setIsSaving(true);
+    setSaveMessage("");
     const formData = new FormData(event.currentTarget);
     const payload = Object.fromEntries(formData.entries());
     try {
       const response = await fetch("/api/campaign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create", data: payload })
+        body: JSON.stringify({ action: "create", campaignId: campaign.id, data: payload })
       });
-      if (response.ok) {
+      const result = await response.json();
+      if (response.ok && result.ok && !result.mock) {
+        setSaveMessage("販売を登録しました。");
         await onSaved();
+      } else {
+        setSaveMessage(result.message || "販売を登録できませんでした。");
       }
+    } catch {
+      setSaveMessage("通信エラーが発生しました。販売履歴を確認してください。");
     } finally {
       setIsSaving(false);
     }
@@ -866,10 +948,12 @@ function InputView({
           <Save size={17} />
           {isSaving ? "登録中..." : "登録する"}
         </button>
+        {saveMessage && <p role="status" className="text-sm sm:col-span-2">{saveMessage}</p>}
       </form>
       </div>
       <SalesHistory
         records={records}
+        readOnly={campaign.id !== "2026_SUMMER"}
         editingRecord={editingRecord}
         onEdit={setEditingRecord}
         onCancel={() => setEditingRecord(null)}
@@ -984,7 +1068,8 @@ function SalesHistory({
   onCancel,
   onDelete,
   onUpdate,
-  onQuickCreate
+  onQuickCreate,
+  readOnly = false
 }: {
   title?: string;
   records: SalesRecord[];
@@ -994,6 +1079,7 @@ function SalesHistory({
   onDelete: (record: SalesRecord) => Promise<void>;
   onUpdate: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   onQuickCreate?: () => void;
+  readOnly?: boolean;
 }) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
@@ -1032,7 +1118,7 @@ function SalesHistory({
                     {!isDeodorantRecord && ` ・ ${formatYen(record.sales_amount)}`}
                   </p>
                 </div>
-                <div className="flex gap-1">
+                {!readOnly && <div className="flex gap-1">
                   <button
                     type="button"
                     onClick={() => onEdit(record)}
@@ -1049,10 +1135,10 @@ function SalesHistory({
                   >
                     <Trash2 size={15} />
                   </button>
-                </div>
+                </div>}
               </div>
 
-              {editingRecord?.id === record.id && (
+              {!readOnly && editingRecord?.id === record.id && (
                 <SalesHistoryEditForm
                   record={record}
                   isDeodorantRecord={isDeodorantRecord}
@@ -1198,12 +1284,6 @@ function getToiletAmount(progress: ProgressByStaff, staff: StaffName) {
   return productLines
     .filter((line) => line.category === "toilet")
     .reduce((sum, line) => sum + progress[staff][line.key].amount, 0);
-}
-
-function getToiletQuantity(progress: ProgressByStaff, staff: StaffName) {
-  return productLines
-    .filter((line) => line.category === "toilet")
-    .reduce((sum, line) => sum + progress[staff][line.key].quantity, 0);
 }
 
 const fieldClass =

@@ -31,6 +31,7 @@ export type ProductLine = {
 export type StaffProductValue = {
   quantity: number;
   amount: number;
+  listAmount?: number;
 };
 
 export type StaffProgress = Record<ProductKey, StaffProductValue>;
